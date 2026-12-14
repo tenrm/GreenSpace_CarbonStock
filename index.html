@@ -767,6 +767,10 @@ table.csin .sticky { position: sticky; left: 0; background: var(--surface); z-in
 .csprint .chips, .csprint button { display: none !important; } .csprint .charts { grid-template-columns: 1fr 1fr; }
 @media (max-width: 760px) { table.csin .sticky { white-space: normal; min-width: 6.5rem; max-width: 7.5rem; line-height: 1.25; } }
 
+/* Carbon stock tab: the carbon app in a frame */
+iframe.csframe { width: 100%; min-height: 600px; border: 0; display: block; background: var(--bg); }
+
+/* Carbon stock and cost app (w25/carbon.html, standalone GreenSpace_CarbonStock) — extra styles on top of app.css */
 .kpi .box { min-width: 140px; }
 .tcards { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: .6rem; margin-top: .5rem; }
 .tcard { border: 2px solid var(--tc); border-left-width: 8px; border-radius: 10px; padding: .5rem .7rem; background: var(--surface); }
@@ -775,6 +779,9 @@ td.startpic { white-space: nowrap; } .sp { position: relative; display: inline-b
 .sp i { position: absolute; right: -2px; bottom: -4px; font-size: .58rem; font-style: normal; font-weight: 800; background: #111; color: #fff; border-radius: 3px; padding: 0 .12rem; }
 table.csin th.money, table.csin td.money { background: color-mix(in srgb, #FACC15 14%, var(--surface)); } table.csin input.mny { width: 5.6rem; } table.csin th.money { min-width: 8.5rem; white-space: normal; } table.csin th.income, table.csin td.income { background: color-mix(in srgb, #2E7D32 10%, var(--surface)); min-width: 8.5rem; } .tiny { font-size: .68rem; line-height: 1.2; }
 @media print { .tcard, .tchip { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
+body.embed .topbar .brand, body.embed #bLang, body.embed #bTheme, body.embed #credit { display: none !important; }
+body.embed .topbar { position: static; }
+body.embed main.wrap { padding-top: 8px; }
 </style>
 </head>
 <body>
@@ -1276,7 +1283,9 @@ window.GSD = {"meta":{"title":{"th":"เกมและสถานการณ�
 /* Green Space — Carbon stock and cost (sheets A/B/C_ผล Carbon stock of the staff Excel), a separate single-file web app.
    Input: pieces each player added per year (year 0 = starting pieces) and community-forest cells by level, for groups A, B, C.
    Dashboard: carbon stock (tCO2eq), cost of the pieces bought (price list of the kit), baht per tCO2eq; no map.
-   Uses window.GSD (gs-data.js) and window.GS (model.js: csxGroup/csxResize/csxCompute) of workshops/w25. Thai/English. */
+   Uses window.GSD (gs-data.js) and window.GS (model.js: csxGroup/csxResize/csxCompute) of workshops/w25. Thai/English.
+   Runs as workshops/w25/carbon.html (textbook; also inside the Carbon stock tab of W25 with ?embed=1) and as the single file
+   standalone/GreenSpace_CarbonStock_TH-EN.html (tools/w25-carbon/build.py). */
 (function (W) {
   'use strict';
   var M = W.GS, D = M.D, P = M.P, ROLE = M.ROLE, KEY = 'gs-carbon-store', THEME = KEY + '-theme', LANGK = KEY + '-lang';
@@ -1287,8 +1296,9 @@ window.GSD = {"meta":{"title":{"th":"เกมและสถานการณ�
   function f1(n) { return (Math.round(n * 10) / 10).toLocaleString('en-US'); }
   function src(p) { return (W.GS_IMG && W.GS_IMG[p]) || p; }
   function pic(p, alt) { return '<img src="' + src(p) + '" alt="' + esc(alt || '') + '" loading="lazy">'; }
+  var QS = W.GS_QS || location.search, EMBED = /[?&]embed=1\b/.test(QS);
   var lang = (function () {
-    var q = (location.search.match(/[?&]lang=(th|en)\b/) || [])[1]; if (q) return q;
+    var q = (QS.match(/[?&]lang=(th|en)\b/) || [])[1]; if (q) return q;
     try { var s = localStorage.getItem(LANGK); if (s === 'th' || s === 'en') return s; } catch (e) {}
     return /^th/i.test(navigator.language || '') ? 'th' : 'en';
   })();
@@ -1308,7 +1318,9 @@ window.GSD = {"meta":{"title":{"th":"เกมและสถานการณ�
 
   /* ---------- store ---------- */
   function blank() { var s = { schema: 'mnrm-gs-carbon', v: 1, years: 3, sel: 'A', year: 1, view: 'input', groups: {} }; GRPS.forEach(function (k) { s.groups[k] = M.csxGroup(3); s.groups[k].x20 = 1; startExtra(s.groups[k]); s.groups[k].money = { 1: Array.apply(null, Array(M.NPL)).map(function (_, j) { return j < 9 && ROLE[j + 1] ? ROLE[j + 1].money : 0; }) }; }); return s; }
-  var store = (function () { try { var s = JSON.parse(localStorage.getItem(KEY) || 'null'); if (s && s.schema === 'mnrm-gs-carbon' && s.groups) return s; } catch (e) {} return blank(); })();
+  var store = (function () { try { var s = JSON.parse(localStorage.getItem(KEY) || 'null'); if (s && s.schema === 'mnrm-gs-carbon' && s.groups) return s; } catch (e) {}
+    try { var w = JSON.parse(localStorage.getItem('mnrm-w25') || localStorage.getItem('w25x-gs-store') || 'null'); if (w && w.csx && w.csx.schema === 'mnrm-gs-carbon' && w.csx.groups) { var b0 = blank(); b0.groups = w.csx.groups; b0.years = w.csx.years || 3; return b0; } } catch (e) {}   // data typed in the first W25 Carbon stock tab (p55)
+    return blank(); })();
   // money available in year 1 = starting money of sheet อาชีพ column E (PD, 14 Dec 2026); later years can be typed in
   function defMoney() { return Array.apply(null, Array(M.NPL)).map(function (_, k) { return k < 9 && ROLE[k + 1] ? ROLE[k + 1].money : 0; }); }
   function startExtra(g) {   // processing (20) of the starting pictograms (column D: factory 20(1)) is not in the carbon sheets; added for cost/income
@@ -1458,25 +1470,38 @@ window.GSD = {"meta":{"title":{"th":"เกมและสถานการณ�
   }
 
   /* ---------- charts ---------- */
-  function gbars(title, cats, series, unit, dec) {
-    var W0 = 640, H0 = 200, pad = 58, max = 0, fm = dec ? f1 : fmt;
+  function gbars(title, cats, series, unit, dec) {   // x labels: 13 px; many or long labels are written at an angle with room below (PD, 15 Dec 2026)
+    var tilt = cats.length > 6 || cats.some(function (c) { return String(c).length > 12; }), maxLen = Math.min(22, cats.reduce(function (a, c) { return Math.max(a, String(c).length); }, 0));
+    var W0 = 680, H0 = 210, pad = tilt ? 96 : 62, padB = tilt ? 26 + maxLen * 6.2 : 40, max = 0, fm = dec ? f1 : fmt;
     series.forEach(function (s) { s.v.forEach(function (v) { if (v > max) max = v; }); }); max = max || 1;
-    var gw = (W0 - pad - 8) / cats.length, bw = gw * 0.8 / series.length, h = '<svg viewBox="0 0 ' + W0 + ' ' + (H0 + 40) + '" class="chart" role="img" aria-label="' + esc(title) + '">';
-    for (var k = 0; k <= 4; k++) { var y = H0 - k * (H0 - 16) / 4; h += '<line x1="' + pad + '" x2="' + W0 + '" y1="' + y + '" y2="' + y + '" stroke="currentColor" stroke-opacity=".15"/><text x="' + (pad - 5) + '" y="' + (y + 4) + '" font-size="11" text-anchor="end" fill="currentColor">' + fm(max * k / 4) + '</text>'; }
+    var gw = (W0 - pad - 8) / cats.length, bw = gw * 0.8 / series.length, h = '<svg viewBox="0 0 ' + W0 + ' ' + Math.round(H0 + padB) + '" class="chart" role="img" aria-label="' + esc(title) + '">';
+    for (var k = 0; k <= 4; k++) { var y = H0 - k * (H0 - 16) / 4; h += '<line x1="' + pad + '" x2="' + W0 + '" y1="' + y + '" y2="' + y + '" stroke="currentColor" stroke-opacity=".15"/><text x="' + (pad - 6) + '" y="' + (y + 4) + '" font-size="12.5" text-anchor="end" fill="currentColor">' + fm(max * k / 4) + '</text>'; }
     cats.forEach(function (c, i) {
       series.forEach(function (s, j) { var v = s.v[i] || 0, hh = Math.max(0, v) / max * (H0 - 16), x = pad + i * gw + gw * 0.1 + j * bw; h += '<rect x="' + x + '" y="' + (H0 - hh) + '" width="' + Math.max(1, bw - 2) + '" height="' + hh + '" fill="' + s.c + '"><title>' + esc(c + ' · ' + s.n + ': ' + fm(v) + (unit || '')) + '</title></rect>'; });
-      var lab = String(c), cx = pad + i * gw + gw / 2;
-      h += cats.length > 6 ? '<text x="' + cx + '" y="' + (H0 + 12) + '" font-size="10" text-anchor="end" transform="rotate(-30 ' + cx + ' ' + (H0 + 12) + ')" fill="currentColor">' + esc(lab.length > 14 ? lab.slice(0, 13) + '…' : lab) + '</text>' : '<text x="' + cx + '" y="' + (H0 + 16) + '" font-size="10.5" text-anchor="middle" fill="currentColor">' + esc(lab) + '</text>';
+      var lab = String(c), cx = pad + i * gw + gw / 2, short = lab.length > 22 ? lab.slice(0, 21) + '…' : lab;
+      h += tilt ? '<text x="' + cx + '" y="' + (H0 + 14) + '" font-size="13" text-anchor="end" transform="rotate(-40 ' + cx + ' ' + (H0 + 14) + ')" fill="currentColor"><title>' + esc(lab) + '</title>' + esc(short) + '</text>' : '<text x="' + cx + '" y="' + (H0 + 20) + '" font-size="13" text-anchor="middle" fill="currentColor">' + esc(lab) + '</text>';
     });
     return '<div class="chartbox"><h4>' + esc(title) + '</h4>' + h + '</svg><div class="legend small">' + series.map(function (s) { return '<span><i style="background:' + s.c + '"></i>' + esc(s.n) + '</span>'; }).join('') + '</div></div>';
+  }
+  function hbars(title, labels, values, color, unit) {   // horizontal bars: full names on the left (cost per tCO2eq of each piece)
+    var rowH = 26, lw = 250, W0 = 680, H = labels.length * rowH + 30, max = Math.max.apply(null, values.concat([1])), bwMax = W0 - lw - 70;
+    var h = '<svg viewBox="0 0 ' + W0 + ' ' + H + '" class="chart" role="img" aria-label="' + esc(title) + '">';
+    for (var k = 0; k <= 4; k++) { var x = lw + k * bwMax / 4; h += '<line x1="' + x + '" x2="' + x + '" y1="4" y2="' + (H - 22) + '" stroke="currentColor" stroke-opacity=".12"/><text x="' + x + '" y="' + (H - 6) + '" font-size="12" text-anchor="middle" fill="currentColor">' + fmt(max * k / 4) + '</text>'; }
+    labels.forEach(function (lab, i) {
+      var y = 6 + i * rowH, w = values[i] / max * bwMax, short = lab.length > 34 ? lab.slice(0, 33) + '…' : lab;
+      h += '<text x="' + (lw - 8) + '" y="' + (y + rowH / 2 + 4) + '" font-size="13" text-anchor="end" fill="currentColor"><title>' + esc(lab) + '</title>' + esc(short) + '</text>' +
+        '<rect x="' + lw + '" y="' + (y + 4) + '" width="' + Math.max(1, w) + '" height="' + (rowH - 8) + '" fill="' + color + '" rx="2"><title>' + esc(lab + ': ' + fmt(values[i]) + (unit || '')) + '</title></rect>' +
+        '<text x="' + (lw + w + 6) + '" y="' + (y + rowH / 2 + 4) + '" font-size="12" fill="currentColor">' + fmt(values[i]) + '</text>';
+    });
+    return '<div class="chartbox"><h4>' + esc(title) + '</h4>' + h + '</svg></div>';
   }
   function lines(title, cats, series) {
     var W0 = 640, H0 = 210, pad = 58, max = 0;
     series.forEach(function (s) { s.v.forEach(function (v) { if (v > max) max = v; }); }); max = (max || 1) * 1.05;
     var x = function (i) { return pad + (cats.length > 1 ? i * (W0 - pad - 20) / (cats.length - 1) : (W0 - pad) / 2); }, y = function (v) { return H0 - v / max * (H0 - 16); };
     var h = '<svg viewBox="0 0 ' + W0 + ' ' + (H0 + 30) + '" class="chart" role="img" aria-label="' + esc(title) + '">';
-    for (var k = 0; k <= 4; k++) { var yy = H0 - k * (H0 - 16) / 4; h += '<line x1="' + pad + '" x2="' + W0 + '" y1="' + yy + '" y2="' + yy + '" stroke="currentColor" stroke-opacity=".15"/><text x="' + (pad - 5) + '" y="' + (yy + 4) + '" font-size="11" text-anchor="end" fill="currentColor">' + f1(max * k / 4) + '</text>'; }
-    cats.forEach(function (c, i) { h += '<text x="' + x(i) + '" y="' + (H0 + 16) + '" font-size="11" text-anchor="middle" fill="currentColor">' + esc(c) + '</text>'; });
+    for (var k = 0; k <= 4; k++) { var yy = H0 - k * (H0 - 16) / 4; h += '<line x1="' + pad + '" x2="' + W0 + '" y1="' + yy + '" y2="' + yy + '" stroke="currentColor" stroke-opacity=".15"/><text x="' + (pad - 5) + '" y="' + (yy + 4) + '" font-size="12.5" text-anchor="end" fill="currentColor">' + f1(max * k / 4) + '</text>'; }
+    cats.forEach(function (c, i) { h += '<text x="' + x(i) + '" y="' + (H0 + 16) + '" font-size="13" text-anchor="middle" fill="currentColor">' + esc(c) + '</text>'; });
     series.forEach(function (s, j) { h += '<polyline fill="none" stroke="' + s.c + '" stroke-width="2.5"' + (j ? ' stroke-dasharray="' + (j * 4) + ' 3"' : '') + ' points="' + s.v.map(function (v, i) { return x(i) + ',' + y(v); }).join(' ') + '"/>' + s.v.map(function (v, i) { return '<circle cx="' + x(i) + '" cy="' + y(v) + '" r="3.5" fill="' + s.c + '"><title>' + esc(s.n + ' ' + cats[i] + ': ' + f1(v)) + '</title></circle>'; }).join(''); });
     return '<div class="chartbox"><h4>' + esc(title) + '</h4>' + h + '</svg><div class="legend small">' + series.map(function (s) { return '<span><i style="background:' + s.c + '"></i>' + esc(s.n) + '</span>'; }).join('') + '</div></div>';
   }
@@ -1519,7 +1544,7 @@ window.GSD = {"meta":{"title":{"th":"เกมและสถานการณ�
       R.map(function (x, i) { return '<tr><td>' + esc(yrL(x.y)) + '</td>' + GRPS.map(function (k) { var q = cst[k][i], pr = perT(q.cumCost, q.cumCs); return '<td class="num">' + f1(all[k][i].total) + '</td><td class="num">' + fmt(q.cost) + '</td><td class="num">' + (pr == null ? '–' : fmt(pr)) + '</td>'; }).join('') + '</tr>'; }).join('') + '</tbody></table></div><p class="small muted">' + L('ต้นทุน = ราคาชิ้นส่วนที่ซื้อในปีนั้น · บาท/t = ต้นทุนสะสม ÷ CS ของชิ้นส่วนที่ซื้อสะสม', 'Cost = price of the pieces bought that year · baht/t = cumulative cost ÷ cumulative CS of the pieces bought') + '</p></div>';
     var eff = M.CSP.filter(function (n) { return price(n) > 0; }).map(function (n) { return { n: n, r: price(n) / M.CSX.fac[n] }; }).sort(function (a, b) { return a.r - b.r; });
     h += '<div class="card"><h4>' + L('ต้นทุนต่อ 1 tCO2eq ของชิ้นส่วนแต่ละชนิด (ราคา ÷ ตัวคูณ CS)', 'Cost per tCO2eq of each piece (price ÷ CS factor)') + '</h4>' +
-      gbars(L('บาท/tCO2eq (ยิ่งต่ำยิ่งคุ้ม)', 'baht/tCO2eq (lower = better value)'), eff.map(function (e) { return e.n + ' ' + nm(P[e.n]); }), [{ n: L('บาท/tCO2eq', 'baht/tCO2eq'), c: '#6D4C41', v: eff.map(function (e) { return e.r; }) }]) +
+      hbars(L('บาท/tCO2eq (ยิ่งต่ำยิ่งคุ้ม)', 'baht/tCO2eq (lower = better value)'), eff.map(function (e) { return e.n + '. ' + nm(P[e.n]); }), eff.map(function (e) { return e.r; }), '#6D4C41', L(' บาท', ' baht')) +
       '<div class="scroll-x"><table class="list small"><thead><tr><th></th><th>' + L('ชิ้นส่วน', 'Piece') + '</th><th>' + L('ประเภท', 'Type') + '</th><th class="num">' + L('ราคา', 'Price') + '</th><th class="num">CS</th><th class="num">' + L('บาท/tCO2eq', 'baht/tCO2eq') + '</th><th class="num">' + L('รายได้/ปี', 'income/yr') + '</th></tr></thead><tbody>' +
       eff.map(function (e) { var p = P[e.n]; return '<tr><td class="pimg">' + pic(p.img, nm(p)) + '</td><td>' + e.n + '. ' + esc(nm(p)) + '</td><td>' + (p.type ? '<span class="tchip" style="--tc:' + tcol(p.type) + '">' + esc(tname(p.type)) + '</span>' : '') + '</td><td class="num">' + fmt(p.price) + '</td><td class="num">' + M.CSX.fac[e.n] + '</td><td class="num">' + fmt(e.r) + '</td><td class="num">' + (p.income ? fmt(p.income) : '') + '</td></tr>'; }).join('') + '</tbody></table></div></div></div>';
     el.innerHTML = h;
@@ -1627,6 +1652,13 @@ window.GSD = {"meta":{"title":{"th":"เกมและสถานการณ�
   $('#bLang').onclick = function () { lang = lang === 'th' ? 'en' : 'th'; try { localStorage.setItem(LANGK, lang); } catch (e) {} render(); };
   $('#bTheme').onclick = function () { var c = document.documentElement.dataset.theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'); document.documentElement.dataset.theme = c === 'dark' ? 'light' : 'dark'; try { localStorage.setItem(THEME, document.documentElement.dataset.theme); } catch (e) {} };
   try { var th0 = localStorage.getItem(THEME); if (th0) document.documentElement.dataset.theme = th0; } catch (e) {}
+  if (EMBED) {
+    document.body.classList.add('embed');
+    var tq = (QS.match(/[?&]theme=(dark|light)\b/) || [])[1]; if (tq) document.documentElement.dataset.theme = tq;
+    var post = function () { try { W.parent.postMessage({ gsc: 'height', h: document.documentElement.scrollHeight }, '*'); } catch (e) {} };
+    if (W.ResizeObserver) new ResizeObserver(post).observe(document.body); W.addEventListener('load', post); setInterval(post, 1500);
+    W.addEventListener('message', function (e) { if (e.data && e.data.gsc === 'lang' && (e.data.lang === 'th' || e.data.lang === 'en') && e.data.lang !== lang) { lang = e.data.lang; render(); } if (e.data && e.data.gsc === 'theme') document.documentElement.dataset.theme = e.data.theme; });
+  }
   W.GSC = { store: store, costs: costs, typeStats: typeStats, finance: finance };
   render();
 })(window);
