@@ -773,7 +773,7 @@ table.csin .sticky { position: sticky; left: 0; background: var(--surface); z-in
 .tcard .th { font-weight: 700; color: var(--tc); } .tcard .tv { font-size: 1.5rem; font-weight: 700; } .tcard .tv small { font-size: .75rem; font-weight: 400; color: var(--muted); }
 td.startpic { white-space: nowrap; } .sp { position: relative; display: inline-block; margin-right: 3px; } .sp img { width: 26px; height: 26px; border: 1px solid var(--line2); border-radius: 4px; background: #fff; vertical-align: middle; }
 .sp i { position: absolute; right: -2px; bottom: -4px; font-size: .58rem; font-style: normal; font-weight: 800; background: #111; color: #fff; border-radius: 3px; padding: 0 .12rem; }
-table.csin th.money, table.csin td.money { background: color-mix(in srgb, #FACC15 14%, var(--surface)); } table.csin input.mny { width: 5.6rem; } table.csin th.money { min-width: 8.5rem; white-space: normal; }
+table.csin th.money, table.csin td.money { background: color-mix(in srgb, #FACC15 14%, var(--surface)); } table.csin input.mny { width: 5.6rem; } table.csin th.money { min-width: 8.5rem; white-space: normal; } table.csin th.income, table.csin td.income { background: color-mix(in srgb, #2E7D32 10%, var(--surface)); min-width: 8.5rem; } .tiny { font-size: .68rem; line-height: 1.2; }
 @media print { .tcard, .tchip { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
 </style>
 </head>
@@ -1302,13 +1302,20 @@ window.GSD = {"meta":{"title":{"th":"เกมและสถานการณ�
   function dot(c) { return '<span class="dot" style="background:' + c + '"></span>'; }
   function yrL(y) { return L('ปีที่ ', 'Year ') + y; }
   function price(n) { return P[n] && P[n].buy ? P[n].price : 0; }
+  var PIECES = M.CSP.concat([20]);   // + processing (20): no carbon stock, but price 4,000 and income 8,000 (Pictogram sheet)
+  function facOf(n) { return M.CSX.fac[n] || 0; }
+  var INCOME = PIECES.filter(function (n) { return P[n] && P[n].income; }), AGRI = [13, 14, 15, 16];
 
   /* ---------- store ---------- */
-  function blank() { var s = { schema: 'mnrm-gs-carbon', v: 1, years: 3, sel: 'A', year: 1, view: 'input', groups: {} }; GRPS.forEach(function (k) { s.groups[k] = M.csxGroup(3); s.groups[k].money = { 1: Array.apply(null, Array(M.NPL)).map(function (_, j) { return j < 9 && ROLE[j + 1] ? ROLE[j + 1].money : 0; }) }; }); return s; }
+  function blank() { var s = { schema: 'mnrm-gs-carbon', v: 1, years: 3, sel: 'A', year: 1, view: 'input', groups: {} }; GRPS.forEach(function (k) { s.groups[k] = M.csxGroup(3); s.groups[k].x20 = 1; startExtra(s.groups[k]); s.groups[k].money = { 1: Array.apply(null, Array(M.NPL)).map(function (_, j) { return j < 9 && ROLE[j + 1] ? ROLE[j + 1].money : 0; }) }; }); return s; }
   var store = (function () { try { var s = JSON.parse(localStorage.getItem(KEY) || 'null'); if (s && s.schema === 'mnrm-gs-carbon' && s.groups) return s; } catch (e) {} return blank(); })();
   // money available in year 1 = starting money of sheet อาชีพ column E (PD, 14 Dec 2026); later years can be typed in
   function defMoney() { return Array.apply(null, Array(M.NPL)).map(function (_, k) { return k < 9 && ROLE[k + 1] ? ROLE[k + 1].money : 0; }); }
-  function withMoney(g) { if (!g.money || typeof g.money !== 'object') g.money = {}; if (!g.money[1]) g.money[1] = defMoney(); return g; }
+  function startExtra(g) {   // processing (20) of the starting pictograms (column D: factory 20(1)) is not in the carbon sheets; added for cost/income
+    if (g.add && g.add[0]) for (var k = 0; k < 9; k++) { var st = ROLE[k + 1] && ROLE[k + 1].start; if (st && st[20] && g.add[0][k] && g.add[0][k]['20'] == null) g.add[0][k]['20'] = st[20]; }
+    return g;
+  }
+  function withMoney(g) { if (!g.money || typeof g.money !== 'object') g.money = {}; if (!g.money[1]) g.money[1] = defMoney(); if (!g.x20) { startExtra(g); g.x20 = 1; } return g; }
   function newGroup(n) { return withMoney(M.csxGroup(n)); }
   GRPS.forEach(function (k) { if (!store.groups[k]) store.groups[k] = M.csxGroup(store.years); M.csxResize(store.groups[k], store.years); withMoney(store.groups[k]); });
   var saveT = null;
@@ -1321,7 +1328,7 @@ window.GSD = {"meta":{"title":{"th":"เกมและสถานการณ�
     var out = [], cum = Array.apply(null, Array(M.NPL)).map(function () { return { cost: 0, cs: 0 }; });
     g.add.forEach(function (yr, y) {
       var row = yr.map(function (pl, k) {
-        var c = 0, cs = 0; if (y > 0) M.CSP.forEach(function (n) { var q = +pl[n] || 0; if (q > 0) { c += q * price(n); cs += q * M.CSX.fac[n]; } });
+        var c = 0, cs = 0; if (y > 0) PIECES.forEach(function (n) { var q = +pl[n] || 0; if (q > 0) { c += q * price(n); cs += q * facOf(n); } });
         cum[k].cost += c; cum[k].cs += cs; return { cost: c, cs: cs };
       });
       out.push({ y: y, year: row, cost: row.reduce(function (a, r) { return a + r.cost; }, 0), csBought: row.reduce(function (a, r) { return a + r.cs; }, 0),
@@ -1330,6 +1337,30 @@ window.GSD = {"meta":{"title":{"th":"เกมและสถานการณ�
     return out;
   }
   function perT(cost, cs) { return cs > 0 ? cost / cs : null; }
+  /* money flow per year (PD, 14 Dec 2026): money(y) − cost(y) = left; income at the end of year y = salary/budget (roles paid every round,
+     as W25: teacher, student, SAO, health centre, monk, environmentalist = their column-E money) + produce of the pieces owned
+     (13 3,000 · 14 5,000 · 15 2,000 · 16 8,000 · 20 8,000; farm produce −60 % in a global-boiling year); money(y+1) = left + income.
+     Every number can be typed over (e.g. tourist money, forest products). */
+  function isBoil(g, y) { return g.boil && g.boil[y] != null ? !!g.boil[y] : y === 3; }
+  function finance(g) {
+    var C = costs(g), out = [null], prevNext = null, cnt = Array.apply(null, Array(M.NPL)).map(function () { return {}; }), dm = defMoney();
+    g.add.forEach(function (yr, y) {
+      yr.forEach(function (pl, k) { INCOME.forEach(function (n) { cnt[k][n] = (cnt[k][n] || 0) + (+pl[n] || 0); }); });
+      if (y === 0) return;
+      var mm = (g.money || {})[y] || [], ii = (g.income || {})[y] || [], rows = [];
+      for (var k = 0; k < M.NPL; k++) {
+        var set = mm[k] !== '' && mm[k] != null, carried = y === 1 ? dm[k] : prevNext[k].next, money = set ? +mm[k] : carried, cost = C[y].year[k].cost;
+        var salary = k < 9 && M.SALARIED.indexOf(k + 1) >= 0 ? ROLE[k + 1].money : 0, produce = 0;
+        INCOME.forEach(function (n) { var q = Math.max(0, cnt[k][n] || 0); produce += q * P[n].income * (AGRI.indexOf(n) >= 0 && isBoil(g, y) ? 0.4 : 1); });
+        var auto = salary + produce, iset = ii[k] !== '' && ii[k] != null, income = iset ? +ii[k] : auto;
+        rows.push({ money: money, carried: carried, moneySet: set, cost: cost, left: money - cost, salary: salary, produce: Math.round(produce), auto: Math.round(auto), income: income, incomeSet: iset, next: money - cost + income });
+      }
+      out.push({ y: y, rows: rows, money: sum(rows, 'money'), cost: sum(rows, 'cost'), left: sum(rows, 'left'), income: sum(rows, 'income'), next: sum(rows, 'next') });
+      prevNext = rows;
+    });
+    return out;
+  }
+  function sum(a, k) { return a.reduce(function (s, r) { return s + r[k]; }, 0); }
 
   /* ---------- shell ---------- */
   document.documentElement.lang = lang;
@@ -1377,10 +1408,10 @@ window.GSD = {"meta":{"title":{"th":"เกมและสถานการณ�
     var h = '<div class="card"><h3>' + L('กรอกข้อมูล · กลุ่ม ', 'Enter data · group ') + store.sel + '</h3>' + groupBar() +
       '<div class="row-flex">' + yearChips() + '<span class="grow"></span><button class="btn ghost sm" id="cClrY">' + L('ล้างชิ้นส่วนปีนี้', 'Clear this year') + '</button><button class="btn ghost sm" id="cReset">' + L('ค่าตั้งต้นจาก Excel (กลุ่มนี้)', 'Excel defaults (this group)') + '</button></div>' +
       '<p class="small muted">' + (y === 0 ? L('ปีที่ 0: ชิ้นส่วนตั้งต้นของแต่ละผู้เล่น (ค่าจากไฟล์ Excel ไม่นับเป็นต้นทุน)', 'Year 0: starting pieces of each player (values of the Excel file; not counted as cost)') : L('จำนวนชิ้นส่วนที่ซื้อเพิ่มในปีนี้ (ถ้าชิ้นส่วนถูกทำลาย เช่น ภาวะโลกเดือด ใส่ค่าติดลบได้ ค่าติดลบไม่คืนเงิน)', 'Pieces bought this year (enter a negative number for destroyed pieces, e.g. in global boiling; no refund for negative numbers)')) + '</p>' +
-      '<div class="scroll-x"><table class="list csin"><thead><tr><th class="sticky">' + L('ผู้เล่น', 'Player') + '</th>' + (y > 0 ? '<th class="num money">' + (y === 1 ? L('เงินทุนปีแรก (บาท)', 'Money in year 1 (baht)') + '<div class="muted">' + L('แผ่นงานอาชีพ คอลัมน์ E', 'sheet อาชีพ, column E') + '</div>' : L('เงินทุนปีนี้ (บาท, ถ้ามี)', 'Money this year (baht, optional)')) + '</th>' : '') + M.CSP.map(function (n) { return '<th class="c" title="' + esc(nm(P[n])) + '">' + pic(P[n].img, nm(P[n])) + '<div>' + n + '</div><div class="muted">×' + M.CSX.fac[n] + '</div><div class="muted">' + fmt(price(n)) + '</div></th>'; }).join('') +
-      '<th class="num">CS ' + L('ปีนี้', 'this year') + '</th><th class="num">CS ' + L('สะสม', 'cumulative') + '</th><th class="num">' + L('ต้นทุนปีนี้ (บาท)', 'cost this year (baht)') + '</th>' + (y > 0 ? '<th class="num">' + L('เงินคงเหลือ (บาท)', 'money left (baht)') + '</th>' : '') + (y === 0 ? '<th>' + L('pictogram เริ่มต้น (แผ่นงานอาชีพ คอลัมน์ D)', 'starting pictograms (sheet อาชีพ, column D)') + '</th>' : '') + '</tr></thead><tbody>';
-    for (var k = 0; k < M.NPL; k++) h += '<tr><td class="sticky">' + dot(plCol(k)) + esc(plName(k)) + '</td>' + (y > 0 ? '<td class="num money"><input type="number" min="0" step="500" inputmode="numeric" class="mny" data-cm="' + k + '" value="' + (g.money[y] && g.money[y][k] != null && g.money[y][k] !== '' ? g.money[y][k] : '') + '" aria-label="' + esc(plName(k) + ' ' + L('เงินทุน', 'money')) + '"></td>' : '') + M.CSP.map(function (n) { return '<td class="c"><input type="number" step="1" inputmode="numeric" data-cx="' + k + ':' + n + '" value="' + (A[k][n] || '') + '" aria-label="' + esc(plName(k) + ' ' + n) + '"></td>'; }).join('') + '<td class="num" data-out="inc' + k + '"></td><td class="num" data-out="cum' + k + '"></td><td class="num" data-out="cost' + k + '"></td>' + (y > 0 ? '<td class="num" data-out="rem' + k + '"></td>' : '') + (y === 0 ? '<td class="startpic">' + startPics(k) + '</td>' : '') + '</tr>';
-    h += '<tr class="tot"><td class="sticky">' + L('รวม', 'Total') + '</td>' + (y > 0 ? '<td class="num" data-out="monT"></td>' : '') + M.CSP.map(function (n) { return '<td class="c" data-out="pc' + n + '"></td>'; }).join('') + '<td class="num" data-out="incT"></td><td class="num" data-out="cumT"></td><td class="num" data-out="costT"></td>' + (y > 0 ? '<td class="num" data-out="remT"></td>' : '') + (y === 0 ? '<td></td>' : '') + '</tr></tbody></table></div>' + (y > 0 ? '<div class="row-flex small"><button class="btn ghost sm" id="cMoneyE">' + L('ใส่เงินทุนตามแผ่นงานอาชีพ คอลัมน์ E', 'Fill money from sheet อาชีพ, column E') + '</button><span class="muted">' + L('เงินคงเหลือ = เงินทุน − ต้นทุนของชิ้นส่วนที่ซื้อในปีนี้ (ตัวเลขสีแดง = เงินไม่พอ)', 'Money left = money − cost of the pieces bought this year (red = not enough money)') + '</span></div>' : '') + (y === 0 ? '<div class="row-flex"><button class="btn ghost sm" id="cStartD">' + L('ใส่ปีที่ 0 ตามแผ่นงานอาชีพ คอลัมน์ D', 'Fill year 0 from sheet อาชีพ, column D') + '</button><span class="small muted">' + L('ประเภทตั้งต้น (ชิ้น): ', 'Starting types (pieces): ') + startTypes() + L(' · ไม่รวมป่าชุมชนและบ่อน้ำส่วนกลาง', ' · common forest and pond not included') + '</span></div>' : '') +
+      '<div class="scroll-x"><table class="list csin"><thead><tr><th class="sticky">' + L('ผู้เล่น', 'Player') + '</th>' + (y > 0 ? '<th class="num money">' + (y === 1 ? L('เงินทุนปีแรก (บาท)', 'Money in year 1 (baht)') + '<div class="muted">' + L('แผ่นงานอาชีพ คอลัมน์ E', 'sheet อาชีพ, column E') + '</div>' : L('เงินทุนปีนี้ (บาท)', 'Money this year (baht)') + '<div class="muted">' + L('ยกมาจากปีก่อน แก้ได้', 'carried from last year, editable') + '</div>') + '</th>' : '') + PIECES.map(function (n) { return '<th class="c" title="' + esc(nm(P[n])) + '">' + pic(P[n].img, nm(P[n])) + '<div>' + n + '</div><div class="muted">×' + facOf(n) + '</div><div class="muted">' + fmt(price(n)) + '</div></th>'; }).join('') +
+      '<th class="num">CS ' + L('ปีนี้', 'this year') + '</th><th class="num">CS ' + L('สะสม', 'cumulative') + '</th><th class="num">' + L('ต้นทุนปีนี้ (บาท)', 'cost this year (baht)') + '</th>' + (y > 0 ? '<th class="num">' + L('เงินคงเหลือ (บาท)', 'money left (baht)') + '</th><th class="num income">' + L('รายได้สิ้นปี (บาท)', 'income at year end (baht)') + '<div class="muted">' + L('เงินเดือน/งบ + ผลผลิต แก้ได้', 'salary/budget + produce, editable') + '</div></th><th class="num">' + L('ยกไปปีหน้า (บาท)', 'carried to next year (baht)') + '</th>' : '') + (y === 0 ? '<th>' + L('pictogram เริ่มต้น (แผ่นงานอาชีพ คอลัมน์ D)', 'starting pictograms (sheet อาชีพ, column D)') + '</th>' : '') + '</tr></thead><tbody>';
+    for (var k = 0; k < M.NPL; k++) h += '<tr><td class="sticky">' + dot(plCol(k)) + esc(plName(k)) + '</td>' + (y > 0 ? '<td class="num money"><input type="number" min="0" step="500" inputmode="numeric" class="mny" data-cm="' + k + '" value="' + (g.money[y] && g.money[y][k] != null && g.money[y][k] !== '' ? g.money[y][k] : '') + '" aria-label="' + esc(plName(k) + ' ' + L('เงินทุน', 'money')) + '"></td>' : '') + PIECES.map(function (n) { return '<td class="c"><input type="number" step="1" inputmode="numeric" data-cx="' + k + ':' + n + '" value="' + (A[k][n] || '') + '" aria-label="' + esc(plName(k) + ' ' + n) + '"></td>'; }).join('') + '<td class="num" data-out="inc' + k + '"></td><td class="num" data-out="cum' + k + '"></td><td class="num" data-out="cost' + k + '"></td>' + (y > 0 ? '<td class="num" data-out="rem' + k + '"></td><td class="num income"><input type="number" min="0" step="500" inputmode="numeric" class="mny" data-ci="' + k + '" value="' + (g.income && g.income[y] && g.income[y][k] != null && g.income[y][k] !== '' ? g.income[y][k] : '') + '" aria-label="' + esc(plName(k) + ' ' + L('รายได้', 'income')) + '"><div class="tiny muted" data-out="ia' + k + '"></div></td><td class="num" data-out="nx' + k + '"></td>' : '') + (y === 0 ? '<td class="startpic">' + startPics(k) + '</td>' : '') + '</tr>';
+    h += '<tr class="tot"><td class="sticky">' + L('รวม', 'Total') + '</td>' + (y > 0 ? '<td class="num" data-out="monT"></td>' : '') + PIECES.map(function (n) { return '<td class="c" data-out="pc' + n + '"></td>'; }).join('') + '<td class="num" data-out="incT"></td><td class="num" data-out="cumT"></td><td class="num" data-out="costT"></td>' + (y > 0 ? '<td class="num" data-out="remT"></td><td class="num" data-out="incmT"></td><td class="num" data-out="nxT"></td>' : '') + (y === 0 ? '<td></td>' : '') + '</tr></tbody></table></div>' + (y > 0 ? '<div class="row-flex small">' + (y === 1 ? '<button class="btn ghost sm" id="cMoneyE">' + L('ใส่เงินทุนตามแผ่นงานอาชีพ คอลัมน์ E', 'Fill money from sheet อาชีพ, column E') + '</button>' : '<button class="btn ghost sm" id="cMoneyC">' + L('ใช้เงินยกมาจากปีก่อนทั้งหมด', 'Use the money carried from last year') + '</button>') + '<button class="btn ghost sm" id="cIncA">' + L('ใช้รายได้ที่คำนวณทั้งหมด', 'Use the computed income') + '</button><label class="chk"><input type="checkbox" id="cBoil"' + (isBoil(g, y) ? ' checked' : '') + '>' + L('ปีนี้เกิดภาวะโลกเดือด (ผลผลิตเกษตร 13–16 ลดลง 60%)', 'Global boiling this year (farm produce 13–16 −60%)') + '</label></div><p class="small muted">' + L('เงินคงเหลือ = เงินทุน − ต้นทุนที่ซื้อปีนี้ (สีแดง = เงินไม่พอ) · รายได้สิ้นปี = เงินเดือน/งบประมาณ (ครู นักเรียน อบต. รพ.สต. พระ นักสิ่งแวดล้อม ได้เท่าเงินตั้งต้นทุกรอบ) + ผลผลิตของชิ้นส่วนที่มี (13 = 3,000 · 14 = 5,000 · 15 = 2,000 · 16 = 8,000 · 20 การแปรรูป = 8,000 ต่อปี) ช่องว่าง = ใช้ค่าที่คำนวณ พิมพ์ทับได้ เช่น เงินจากนักท่องเที่ยวหรือของป่า · ยกไปปีหน้า = เงินคงเหลือ + รายได้', 'Money left = money − cost this year (red = not enough) · income at year end = salary/budget (teacher, student, SAO, health centre, monk, environmentalist get their starting money every round) + produce of the pieces owned (13 = 3,000 · 14 = 5,000 · 15 = 2,000 · 16 = 8,000 · 20 processing = 8,000 a year); empty = computed value, type over it e.g. for tourist money or forest products · carried to next year = money left + income') + '</p>' : '') + (y === 0 ? '<div class="row-flex"><button class="btn ghost sm" id="cStartD">' + L('ใส่ปีที่ 0 ตามแผ่นงานอาชีพ คอลัมน์ D', 'Fill year 0 from sheet อาชีพ, column D') + '</button><span class="small muted">' + L('ประเภทตั้งต้น (ชิ้น): ', 'Starting types (pieces): ') + startTypes() + L(' · ไม่รวมป่าชุมชนและบ่อน้ำส่วนกลาง', ' · common forest and pond not included') + '</span></div>' : '') +
       '<p class="small muted">' + L('หัวคอลัมน์: หมายเลขชิ้นส่วน · ตัวคูณ CS (tCO2eq ต่อชิ้น) · ราคา (บาท)', 'Column heads: piece number · CS factor (tCO2eq per piece) · price (baht)') + '</p></div>';
     h += '<div class="card"><div class="row-flex"><h4 class="grow">' + L('ป่าชุมชนและบ่อน้ำส่วนกลาง', 'Community forest and common pond') + ' · ' + esc(yrL(y)) + '</h4>' + (y > 0 ? '<button class="btn ghost sm" id="cPrevF">' + L('ใช้จำนวนช่องของปีก่อน', 'Use last year\'s cells') + '</button>' : '') + '</div><table class="list small"><thead><tr><th></th><th>' + L('ระดับ', 'Level') + '</th><th class="num">' + L('จำนวนช่อง', 'Cells') + '</th><th class="num">' + L('ตัวคูณ', 'Factor') + '</th><th class="num">CS</th></tr></thead><tbody>' +
       M.CSX.forest.map(function (f) { return '<tr><td class="pimg">' + pic(P[f.no].img, nm(P[f.no])) + '</td><td>' + f.no + '. ' + esc(nm(P[f.no])) + '</td><td class="num"><input type="number" min="0" step="1" data-cf="' + f.no + '" value="' + ((g.forest[y] || {})[f.no] || 0) + '" style="width:5rem"></td><td class="num">× ' + f.f + '</td><td class="num" data-out="f' + f.no + '"></td></tr>'; }).join('') +
@@ -1393,12 +1424,15 @@ window.GSD = {"meta":{"title":{"th":"เกมและสถานการณ�
       if ((b = e.target.closest('#cPrevF'))) { var pf = g.forest[y - 1] || {}, f = {}; for (var n in pf) f[n] = pf[n]; g.forest[y] = f; after(); return; }
       if ((b = e.target.closest('#cClrY'))) { if (!confirmInline(b, L('ยืนยันล้าง', 'Confirm clear'))) return; g.add[y] = g.add[y].map(function () { return {}; }); after(); return; }
       if ((b = e.target.closest('#cMoneyE'))) { g.money[y] = defMoney(); after(); return; }
-      if ((b = e.target.closest('#cStartD'))) { g.add[0] = M.csxGroup(1).add[0]; after(); return; }
+      if ((b = e.target.closest('#cMoneyC'))) { g.money[y] = Array.apply(null, Array(M.NPL)).map(function () { return ''; }); after(); return; }
+      if ((b = e.target.closest('#cIncA'))) { if (!g.income) g.income = {}; g.income[y] = Array.apply(null, Array(M.NPL)).map(function () { return ''; }); after(); return; }
+      if ((b = e.target.closest('#cStartD'))) { g.add[0] = M.csxGroup(1).add[0]; startExtra(g); after(); return; }
       if ((b = e.target.closest('#cReset'))) { if (!confirmInline(b, L('ยืนยันใช้ค่าตั้งต้น', 'Confirm reset'))) return; store.groups[store.sel] = newGroup(store.years); after(); }
     };
-    el.onchange = commonChange;
+    el.onchange = function (e) { if (e.target.id === 'cBoil') { if (!g.boil) g.boil = {}; g.boil[y] = e.target.checked; refresh(el, g); save(); return; } commonChange(e); };
     el.oninput = function (e) {
       var t = e.target, v = Math.round(+t.value || 0);
+      if (t.dataset.ci) { if (!g.income) g.income = {}; var ii = g.income[y] || (g.income[y] = Array.apply(null, Array(M.NPL)).map(function () { return ''; })); ii[+t.dataset.ci] = t.value === '' ? '' : Math.max(0, v); refresh(el, g); save(); }
       if (t.dataset.cx) { var q = t.dataset.cx.split(':'), row = g.add[y][+q[0]]; if (v) row[q[1]] = v; else delete row[q[1]]; refresh(el, g); save(); }
       if (t.dataset.cf) { g.forest[y][t.dataset.cf] = Math.max(0, v); refresh(el, g); save(); }
       if (t.dataset.cm) { var mm = g.money[y] || (g.money[y] = Array.apply(null, Array(M.NPL)).map(function () { return ''; })); mm[+t.dataset.cm] = t.value === '' ? '' : Math.max(0, v); refresh(el, g); save(); }
@@ -1407,12 +1441,17 @@ window.GSD = {"meta":{"title":{"th":"เกมและสถานการณ�
   function refresh(el, g) {
     var y = store.year, R = M.csxCompute(g)[y], C = costs(g)[y], set = function (k, v) { var o = el.querySelector('[data-out="' + k + '"]'); if (o) o.textContent = v; };
     for (var k = 0; k < M.NPL; k++) { set('inc' + k, f1(R.inc[k].total)); set('cum' + k, f1(R.player[k])); set('cost' + k, C.year[k].cost ? fmt(C.year[k].cost) : ''); }
-    M.CSP.forEach(function (n) { var c = g.add[y].reduce(function (a, o) { return a + (+o[n] || 0); }, 0); set('pc' + n, c ? c : ''); });
+    PIECES.forEach(function (n) { var c = g.add[y].reduce(function (a, o) { return a + (+o[n] || 0); }, 0); set('pc' + n, c ? c : ''); });
     set('incT', f1(R.incTotal)); set('cumT', f1(R.pieces)); set('costT', fmt(C.cost));
     if (y > 0) {
-      var mm = g.money[y] || [], mt = 0, rt = 0, any = false;
-      for (var j = 0; j < M.NPL; j++) { var o = el.querySelector('[data-out="rem' + j + '"]'), m = mm[j]; if (!o) continue; if (m === '' || m == null) { o.textContent = ''; o.classList.remove('neg'); continue; } any = true; var rem = +m - C.year[j].cost; mt += +m; rt += rem; o.textContent = fmt(rem); o.classList.toggle('neg', rem < 0); }
-      set('monT', any ? fmt(mt) : ''); var ot = el.querySelector('[data-out="remT"]'); if (ot) { ot.textContent = any ? fmt(rt) : ''; ot.classList.toggle('neg', any && rt < 0); }
+      var F = finance(g)[y], neg = function (k, v) { var o = el.querySelector('[data-out="' + k + '"]'); if (o) { o.textContent = fmt(v); o.classList.toggle('neg', v < 0); } };
+      F.rows.forEach(function (r, j) {
+        var mi = el.querySelector('[data-cm="' + j + '"]'); if (mi) mi.placeholder = fmt(r.carried);
+        var ci = el.querySelector('[data-ci="' + j + '"]'); if (ci) ci.placeholder = fmt(r.auto);
+        set('ia' + j, (r.salary ? L('เงินเดือน ', 'salary ') + fmt(r.salary) : '') + (r.salary && r.produce ? ' + ' : '') + (r.produce ? L('ผลผลิต ', 'produce ') + fmt(r.produce) : ''));
+        neg('rem' + j, r.left); neg('nx' + j, r.next);
+      });
+      set('monT', fmt(F.money)); neg('remT', F.left); set('incmT', fmt(F.income)); neg('nxT', F.next);
     }
     R.forestRows.forEach(function (f) { set('f' + f.no, f1(f.cs)); });
     var r = perT(C.cumCost, C.cumCs); set('kt', f1(R.total)); set('kc', fmt(C.cumCost)); set('kr', r == null ? '–' : fmt(r));
@@ -1461,9 +1500,13 @@ window.GSD = {"meta":{"title":{"th":"เกมและสถานการณ�
       gbars(L('ต้นทุนรายปี (บาท)', 'Cost by year (baht)'), ys, GRPS.map(function (k) { return { n: L('กลุ่ม ', 'Group ') + k, c: GCOL[k], v: cst[k].map(function (x) { return x.cost; }) }; })) +
       gbars(L('ต้นทุนสะสมต่อ 1 tCO2eq ที่ซื้อ (บาท)', 'Cumulative cost per tCO2eq bought (baht)'), ys.slice(1), GRPS.map(function (k) { return { n: L('กลุ่ม ', 'Group ') + k, c: GCOL[k], v: cst[k].slice(1).map(function (x) { return perT(x.cumCost, x.cumCs) || 0; }) }; })) +
       gbars(L('ชิ้นส่วนและป่าชุมชน · กลุ่ม ', 'Pieces and forest · group ') + G + ' (tCO2eq)', ys, [{ n: L('ชิ้นส่วนพื้นที่สีเขียว', 'green-space pieces'), c: '#7CC242', v: R.map(function (x) { return x.pieces; }) }, { n: L('ป่าชุมชนและบ่อน้ำ', 'forest and pond'), c: '#2F6B2F', v: R.map(function (x) { return x.forest; }) }], '', true) + '</div></div>';
-    var g1 = store.groups[G], m1 = (g1.money || {})[1] || [], c1 = CC[1] || { year: [] }, mTot = m1.reduce(function (a, v) { return a + (+v || 0); }, 0), cTot = c1.cost || 0;
-    h += '<div class="card"><h4>' + L('เงินทุนปีแรกกับต้นทุน · กลุ่ม ', 'Year-1 money and cost · group ') + G + '</h4><div class="kpi"><div class="box"><div class="v">' + fmt(mTot) + '</div><div class="l">' + L('เงินทุนปีแรกรวม (บาท)', 'total money in year 1 (baht)') + '</div></div><div class="box"><div class="v">' + fmt(cTot) + '</div><div class="l">' + L('ใช้ซื้อชิ้นส่วนปีที่ 1 (บาท)', 'spent on pieces in year 1 (baht)') + '</div></div><div class="box"><div class="v ' + (mTot - cTot < 0 ? 'neg' : 'ok') + '">' + fmt(mTot - cTot) + '</div><div class="l">' + L('คงเหลือ (บาท)', 'left (baht)') + '</div></div><div class="box"><div class="v">' + (mTot ? f1(cTot / mTot * 100) : '–') + ' %</div><div class="l">' + L('สัดส่วนที่ใช้ซื้อพื้นที่สีเขียว', 'share spent on green space') + '</div></div></div>' +
-      gbars(L('เงินทุนปีแรกและต้นทุนปีที่ 1 รายผู้เล่น (บาท)', 'Year-1 money and year-1 cost by player (baht)'), players.map(plName), [{ n: L('เงินทุน', 'money'), c: '#90A4AE', v: players.map(function (k) { return +m1[k] || 0; }) }, { n: L('ต้นทุน', 'cost'), c: '#B45309', v: players.map(function (k) { return (c1.year[k] || {}).cost || 0; }) }]) + '</div>';
+    var FF = finance(store.groups[G]), fy = Math.max(1, y), FY = FF[fy];
+    if (FY) h += '<div class="card"><h4>' + L('เงินทุน ต้นทุน และรายได้ · กลุ่ม ', 'Money, cost and income · group ') + G + ' · ' + esc(yrL(fy)) + '</h4><div class="kpi"><div class="box"><div class="v">' + fmt(FY.money) + '</div><div class="l">' + L('เงินทุนต้นปี (บาท)', 'money at the start (baht)') + '</div></div><div class="box"><div class="v">' + fmt(FY.cost) + '</div><div class="l">' + L('ใช้ซื้อชิ้นส่วน (บาท)', 'spent on pieces (baht)') + '</div></div><div class="box"><div class="v ' + (FY.left < 0 ? 'neg' : 'ok') + '">' + fmt(FY.left) + '</div><div class="l">' + L('คงเหลือ (บาท)', 'left (baht)') + '</div></div><div class="box"><div class="v">' + fmt(FY.income) + '</div><div class="l">' + L('รายได้สิ้นปี (บาท)', 'income at year end (baht)') + '</div></div><div class="box"><div class="v">' + fmt(FY.next) + '</div><div class="l">' + L('ยกไปปีหน้า (บาท)', 'carried to next year (baht)') + '</div></div></div>' +
+      '<div class="charts">' + gbars(L('เงินทุนต้นปี ต้นทุน และรายได้รายผู้เล่น (บาท) · ', 'Money, cost and income by player (baht) · ') + yrL(fy), players.map(plName), [{ n: L('เงินทุน', 'money'), c: '#90A4AE', v: FY.rows.map(function (r) { return r.money; }) }, { n: L('ต้นทุน', 'cost'), c: '#B45309', v: FY.rows.map(function (r) { return r.cost; }) }, { n: L('รายได้', 'income'), c: '#2E7D32', v: FY.rows.map(function (r) { return r.income; }) }]) +
+      lines(L('เงินทุนต้นปีรายผู้เล่น (บาท)', 'Money at the start of each year by player (baht)'), FF.slice(1).map(function (x) { return yrL(x.y); }).concat([L('หลังปี ', 'after Y') + FF[FF.length - 1].y]), players.filter(function (k) { return k < 9 && k !== 7; }).map(function (k) { return { n: plName(k), c: plCol(k), v: FF.slice(1).map(function (x) { return x.rows[k].money; }).concat([FF[FF.length - 1].rows[k].next]) }; })) + '</div>' +
+      '<div class="scroll-x"><table class="list small"><thead><tr><th>' + L('ผู้เล่น', 'Player') + '</th>' + FF.slice(1).map(function (x) { return '<th class="num">' + esc(yrL(x.y)) + '<br>' + L('เงินทุน', 'money') + '</th><th class="num">' + L('ต้นทุน', 'cost') + '</th><th class="num">' + L('รายได้', 'income') + '</th>'; }).join('') + '<th class="num">' + L('เงินเมื่อจบเกม', 'money at the end') + '</th></tr></thead><tbody>' +
+      players.map(function (k) { return '<tr><td>' + dot(plCol(k)) + esc(plName(k)) + '</td>' + FF.slice(1).map(function (x) { var r = x.rows[k]; return '<td class="num">' + fmt(r.money) + '</td><td class="num">' + fmt(r.cost) + '</td><td class="num">' + fmt(r.income) + '</td>'; }).join('') + '<td class="num ' + (FF[FF.length - 1].rows[k].next < 0 ? 'neg' : '') + '">' + fmt(FF[FF.length - 1].rows[k].next) + '</td></tr>'; }).join('') +
+      '<tr class="tot"><td>' + L('รวม', 'Total') + '</td>' + FF.slice(1).map(function (x) { return '<td class="num">' + fmt(x.money) + '</td><td class="num">' + fmt(x.cost) + '</td><td class="num">' + fmt(x.income) + '</td>'; }).join('') + '<td class="num">' + fmt(FF[FF.length - 1].next) + '</td></tr></tbody></table></div></div>';
     h += '<div class="card"><h4>' + L('รายผู้เล่น · กลุ่ม ', 'By player · group ') + G + ' · ' + esc(yrL(y)) + '</h4><div class="charts">' +
       gbars(L('CS ของชิ้นส่วน (สะสม, tCO2eq)', 'Pieces CS (cumulative, tCO2eq)'), players.map(plName), [{ n: 'CS', c: GCOL[G], v: r.player }], '', true) +
       gbars(L('ต้นทุนสะสม (บาท)', 'Cumulative cost (baht)'), players.map(plName), [{ n: L('ต้นทุน', 'cost'), c: '#B45309', v: c.cumPl.map(function (x) { return x.cost; }) }]) +
@@ -1563,9 +1606,9 @@ window.GSD = {"meta":{"title":{"th":"เกมและสถานการณ�
   /* ---------- files ---------- */
   function exportCSV() {
     var out = [['group', 'year', 'player', 'piece', 'added', 'CS_factor', 'CS_added', 'price', 'cost']];
-    GRPS.forEach(function (k) { store.groups[k].add.forEach(function (yr, y) { yr.forEach(function (pl, p) { M.CSP.forEach(function (n) { var q = +pl[n]; if (q) out.push([k, y, p < 10 ? p + 1 : 'common', n, q, M.CSX.fac[n], q * M.CSX.fac[n], price(n), y > 0 && q > 0 ? q * price(n) : 0]); }); }); }); });
-    out.push([]); out.push(['group', 'year', 'player', 'money']);
-    GRPS.forEach(function (k) { var mo = store.groups[k].money || {}; Object.keys(mo).forEach(function (y) { (mo[y] || []).forEach(function (v, p) { if (v !== '' && v != null) out.push([k, y, p < 10 ? p + 1 : 'common', v]); }); }); });
+    GRPS.forEach(function (k) { store.groups[k].add.forEach(function (yr, y) { yr.forEach(function (pl, p) { PIECES.forEach(function (n) { var q = +pl[n]; if (q) out.push([k, y, p < 10 ? p + 1 : 'common', n, q, facOf(n), q * facOf(n), price(n), y > 0 && q > 0 ? q * price(n) : 0]); }); }); }); });
+    out.push([]); out.push(['group', 'year', 'player', 'money_start', 'cost', 'money_left', 'salary_budget', 'produce', 'income_computed', 'income_used', 'carried_next']);
+    GRPS.forEach(function (k) { finance(store.groups[k]).slice(1).forEach(function (x) { x.rows.forEach(function (r, p) { out.push([k, x.y, p < 10 ? p + 1 : 'common', r.money, r.cost, r.left, r.salary, r.produce, r.auto, r.income, r.next]); }); }); });
     out.push([]); out.push(['group', 'year', 'pieces_CS', 'forest_CS', 'total_CS', 'running_AZ', 'cost_year', 'cost_cumulative', 'CS_bought_cumulative', 'baht_per_tCO2eq']);
     GRPS.forEach(function (k) { var R = M.csxCompute(store.groups[k]), C = costs(store.groups[k]); R.forEach(function (x, i) { var pr = perT(C[i].cumCost, C[i].cumCs); out.push([k, x.y, x.pieces, x.forest, x.total, x.running == null ? '' : x.running, C[i].cost, C[i].cumCost, C[i].cumCs, pr == null ? '' : Math.round(pr)]); }); });
     download('GreenSpace_carbon_stock_cost.csv', csv(out), 'text/csv');
@@ -1584,7 +1627,7 @@ window.GSD = {"meta":{"title":{"th":"เกมและสถานการณ�
   $('#bLang').onclick = function () { lang = lang === 'th' ? 'en' : 'th'; try { localStorage.setItem(LANGK, lang); } catch (e) {} render(); };
   $('#bTheme').onclick = function () { var c = document.documentElement.dataset.theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'); document.documentElement.dataset.theme = c === 'dark' ? 'light' : 'dark'; try { localStorage.setItem(THEME, document.documentElement.dataset.theme); } catch (e) {} };
   try { var th0 = localStorage.getItem(THEME); if (th0) document.documentElement.dataset.theme = th0; } catch (e) {}
-  W.GSC = { store: store, costs: costs, typeStats: typeStats };
+  W.GSC = { store: store, costs: costs, typeStats: typeStats, finance: finance };
   render();
 })(window);
 
