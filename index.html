@@ -782,6 +782,8 @@ table.csin th.money, table.csin td.money { background: color-mix(in srgb, #FACC1
 body.embed .topbar .brand, body.embed #bLang, body.embed #bTheme, body.embed #credit { display: none !important; }
 body.embed .topbar { position: static; }
 body.embed main.wrap { padding-top: 8px; }
+.boardlink { border-left: 6px solid var(--pri); } .boardlink h4 { margin: 0; } .boardlink p { margin: .3rem 0; } .boardlink .ok { color: var(--ok); }
+@media print { .boardlink { display: none; } }
 </style>
 </head>
 <body>
@@ -1236,6 +1238,48 @@ window.GSD = {"meta":{"title":{"th":"เกมและสถานการณ�
     });
     return out;
   }
+  /* ---------- board → carbon-stock input (PD, 15 Dec 2026: เชื่อมจากกระดานไปแอป Carbon stock) ----------
+     Replays the board: year 0 = starting cells; each year = growth/boiling at the start (as startYear) then the buys in order.
+     add[y][k] = pieces bought − pieces removed (destroyed by boiling, replaced by another piece, a bought 17 that grew into 23);
+     bought[y][k] = pieces bought (for the cost); forest[y] = cells at the end of the year (17 common, 22, 23, pond cells ÷ 4);
+     money[y] = money at the start of year y on the board; income[y] = income + tourist money + salary paid at the end of year y.
+     Player k = role k + 1 (0–8), 9 = spare, 10 = common area (road-island trees go to the buyer). */
+  function boardToCsx(game) {
+    var PC = CSP.concat([20]), isP = function (n) { return PC.indexOf(n) >= 0; }, cells = blankCells(), y, k;
+    var mk = function () { return Array.apply(null, Array(NPL)).map(function () { return {}; }); };
+    var pk = function (own) { return own > 0 && own <= 9 ? own - 1 : 10; };
+    var inc = function (row, k2, n, d) { row[k2][n] = (row[k2][n] || 0) + d; if (!row[k2][n]) delete row[k2][n]; };
+    var forestOf = function () { var f = { 17: 0, 22: 0, 23: 0, 24: 0 }; cells.forEach(function (C) { if (C.p === 17 && C.own === 0) f[17]++; else if (C.p === 22 || C.p === 23) f[C.p]++; else if (C.p === 24) f[24]++; }); f[24] = f[24] / 4; return f; };
+    var y0 = mk(); cells.forEach(function (C) { if (C.own != null && isP(C.p) && !(C.own === 0 && C.p === 17)) inc(y0, pk(C.own), C.p, 1); C.s.forEach(function (n) { inc(y0, pk(C.own), n, 1); }); });
+    var last = game.over ? years(game) : game.year, out = { years: last, done: game.recs.length, over: !!game.over, add: [y0], bought: {}, forest: [forestOf()], money: {}, income: {}, boil: {} };
+    for (y = 1; y <= years(game); y++) out.boil[y] = scenOf(game, y).indexOf('boil') >= 0;
+    for (y = 1; y <= last; y++) {
+      var add = mk(), bought = mk(), sc = scenOf(game, y);
+      if (sc.indexOf('growth') >= 0) cells.forEach(function (C) { if (C.p === 17) { if (C.own > 0) inc(add, pk(C.own), 17, -1); C.p = 23; } else if (C.p === 22) C.p = 17; });
+      if (sc.indexOf('boil') >= 0) {
+        var gone = [10, 11].concat(game.opts.boilAgri ? [13, 15] : []);
+        cells.forEach(function (C) {
+          C.s = C.s.filter(function (n) { if (gone.indexOf(n) < 0) return true; inc(add, pk(C.own), n, -1); return false; });
+          if (gone.indexOf(C.p) >= 0) { inc(add, pk(C.own), C.p, -1); C.p = 25; }
+        });
+      }
+      game.buys.filter(function (b) { return b.y === y; }).forEach(function (b) {
+        var C = cells[b.cell], p = P[b.no], kb = pk(b.role);
+        inc(add, kb, b.no, 1); inc(bought, kb, b.no, 1);
+        if (b.no === 12) C.p = 12;
+        else if (p.size === 'half') C.s.push(b.no);
+        else { if (isP(C.p) && C.own > 0) inc(add, pk(C.own), C.p, -1); if (C.own == null) C.own = b.role; C.p = b.no; }
+      });
+      out.add.push(add); out.bought[y] = bought; out.forest.push(forestOf());
+      var m = [], r = game.recs[y - 2];
+      for (k = 0; k < NPL; k++) m.push(k < 9 ? (y === 1 ? ROLE[k + 1].money : r ? r.money[k + 1] + (r.salary[k + 1] || 0) : '') : 0);
+      out.money[y] = m;
+      var R = game.recs[y - 1];
+      if (R) { var ii = []; for (k = 0; k < NPL; k++) ii.push(k < 9 ? (R.income[k + 1] || 0) + (R.tourist[k + 1] || 0) + (R.salary[k + 1] || 0) : 0); out.income[y] = ii; }
+    }
+    return out;
+  }
+
   /* ---------- game file ---------- */
   var FILE_SCHEMA = 'mnrm-gs-game-file';
   function gameFile(g, when) { return { schema: FILE_SCHEMA, version: 1, savedAt: when || new Date().toISOString(), game: g }; }
@@ -1275,7 +1319,7 @@ window.GSD = {"meta":{"title":{"th":"เกมและสถานการณ�
     birdStats: birdStats, findTerritory: findTerritory, autoBirds: autoBirds, actsIn: actsIn, runAct: runAct, donate: donate, grant: grant, ntfpLeft: ntfpLeft,
     collect: collect, payDebt: payDebt, addCard: addCard, toggleResearch: toggleResearch, carbon: carbon, tempOf: tempOf, incomeOf: incomeOf, tourist: tourist,
     endYear: endYear, joinedCount: joinedCount, goalDone: goalDone, goalsOf: goalsOf, community: community, score: score, mulberry: mulberry, botYear: botYear,
-    botActs: botActs, autoGame: autoGame, simulate: simulate, CSX: CSX, CSP: CSP, NPL: NPL, csxGroup: csxGroup, csxResize: csxResize, csxCompute: csxCompute, gameFile: gameFile, readGameFile: readGameFile, meanSd: meanSd, wilcoxon: wilcoxon, scoreTest: scoreTest };
+    botActs: botActs, autoGame: autoGame, simulate: simulate, CSX: CSX, CSP: CSP, NPL: NPL, csxGroup: csxGroup, csxResize: csxResize, csxCompute: csxCompute, boardToCsx: boardToCsx, gameFile: gameFile, readGameFile: readGameFile, meanSd: meanSd, wilcoxon: wilcoxon, scoreTest: scoreTest };
 })(typeof window !== 'undefined' ? window : this);
 
 </script>
@@ -1340,13 +1384,17 @@ window.GSD = {"meta":{"title":{"th":"เกมและสถานการณ�
     var out = [], cum = Array.apply(null, Array(M.NPL)).map(function () { return { cost: 0, cs: 0 }; });
     g.add.forEach(function (yr, y) {
       var row = yr.map(function (pl, k) {
-        var c = 0, cs = 0; if (y > 0) PIECES.forEach(function (n) { var q = +pl[n] || 0; if (q > 0) { c += q * price(n); cs += q * facOf(n); } });
+        var c = 0, cs = 0, bo = boughtOf(g, y, k); if (y > 0) PIECES.forEach(function (n) { var q = +bo[n] || 0; if (q > 0) { c += q * price(n); cs += q * facOf(n); } });
         cum[k].cost += c; cum[k].cs += cs; return { cost: c, cs: cs };
       });
       out.push({ y: y, year: row, cost: row.reduce(function (a, r) { return a + r.cost; }, 0), csBought: row.reduce(function (a, r) { return a + r.cs; }, 0),
         cumPl: cum.map(function (r) { return { cost: r.cost, cs: r.cs }; }), cumCost: cum.reduce(function (a, r) { return a + r.cost; }, 0), cumCs: cum.reduce(function (a, r) { return a + r.cs; }, 0) });
     });
     return out;
+  }
+  function boughtOf(g, y, k) {   // pieces bought: from the board when imported (bought ≠ added when pieces were destroyed or replaced), else the positive counts typed in
+    var b = g.bought && g.bought[y] && g.bought[y][k]; if (b) return b;
+    var pl = (g.add[y] || [])[k] || {}, o = {}; for (var n in pl) if (+pl[n] > 0) o[n] = +pl[n]; return o;
   }
   function perT(cost, cs) { return cs > 0 ? cost / cs : null; }
   /* money flow per year (PD, 14 Dec 2026): money(y) − cost(y) = left; income at the end of year y = salary/budget (roles paid every round,
@@ -1373,6 +1421,54 @@ window.GSD = {"meta":{"title":{"th":"เกมและสถานการณ�
     return out;
   }
   function sum(a, k) { return a.reduce(function (s, r) { return s + r[k]; }, 0); }
+
+  /* ---------- link to the board of W25 (PD, 15 Dec 2026: เชื่อมจากกระดานไปแอป) ----------
+     The game of the W25 play tab (this browser: textbook key mnrm-w25 or standalone key w25x-gs-store; inside W25 the parent page sends it)
+     or a W25 game file is turned into the input of one group by GS.boardToCsx. A group imported from this browser is linked:
+     it follows the board whenever the game changes, until its data are edited by hand. */
+  var BOARD_KEYS = ['mnrm-w25', 'w25x-gs-store'], parentGame = null;
+  function boardGame() {
+    if (parentGame) return parentGame;
+    for (var i = 0; i < BOARD_KEYS.length; i++) { try { var s = JSON.parse(localStorage.getItem(BOARD_KEYS[i]) || 'null'); if (s && s.game) { var r = M.readGameFile(s.game); if (r.game) return r.game; } } catch (e) {} }
+    return null;
+  }
+  function sig(game) { return [game.seed, game.year, game.over ? 1 : 0, game.buys.length, game.recs.length, game.buys.length ? JSON.stringify(game.buys[game.buys.length - 1]) : ''].join('|'); }
+  function linkedGroup() { for (var i = 0; i < GRPS.length; i++) if (store.groups[GRPS[i]].link) return GRPS[i]; return null; }
+  function applyBoard(gk, game, live) {
+    var r = M.boardToCsx(game), Y = Math.max(store.years, Math.min(5, r.years)), y;
+    if (Y !== store.years) { store.years = Y; GRPS.forEach(function (k) { M.csxResize(store.groups[k], Y); }); }
+    var g = newGroup(store.years);
+    for (y = 0; y <= store.years; y++) {
+      if (y <= r.years) { g.add[y] = r.add[y]; g.forest[y] = r.forest[y]; }
+      else { g.add[y] = Array.apply(null, Array(M.NPL)).map(function () { return {}; }); var lf = r.forest[r.years], f = {}; for (var n in lf) f[n] = lf[n]; g.forest[y] = f; }
+    }
+    g.money = r.money; g.income = r.income; g.boil = r.boil; g.bought = r.bought; g.x20 = 1;
+    g.src = { from: live ? 'browser' : 'file', sig: sig(game), at: new Date().toISOString(), years: r.years, done: r.done, over: r.over, buys: game.buys.length };
+    if (live) GRPS.forEach(function (k) { if (k !== gk) store.groups[k].link = false; });
+    g.link = !!live; store.groups[gk] = g; withMoney(g);
+    if (store.year > store.years) store.year = store.years;
+  }
+  function syncBoard(quiet) {
+    var gk = linkedGroup(), game = gk && boardGame(); if (!game) return false;
+    if (store.groups[gk].src && store.groups[gk].src.sig === sig(game)) return false;
+    applyBoard(gk, game, true); save();
+    if (!quiet) { render(); toast(L('อัปเดตกลุ่ม ', 'Group ') + gk + L(' ตามกระดานเกมแล้ว', ' updated from the game board')); }
+    return true;
+  }
+  function unlink(g) { if (g.link) { g.link = false; var c = $('#cLive'); if (c) c.checked = false; var o = $('.boardlink b.ok'); if (o) o.remove(); toast(L('เลิกอัปเดตตามกระดานอัตโนมัติ เพราะแก้ข้อมูลเอง', 'No longer following the board: the data were edited by hand')); } }
+  W.addEventListener('storage', function (e) { if (BOARD_KEYS.indexOf(e.key) >= 0 && !parentGame) syncBoard(); });
+  function boardCard(g) {
+    var game = boardGame(), sel = store.sel, s = g.src, when = function (iso) { try { return new Date(iso).toLocaleString(lang === 'en' ? 'en-GB' : 'th-TH', { dateStyle: 'medium', timeStyle: 'short' }); } catch (e) { return iso; } };
+    var found = game ? L('พบเกมในเบราว์เซอร์นี้: ', 'Game found in this browser: ') + (game.over ? L('เล่นจบแล้ว ', 'finished, ') + M.years(game) + L(' ปี', ' years') : yrL(game.year) + L(' (กำลังเล่น)', ' (in play)')) + L(' · ซื้อชิ้นส่วน ', ' · ') + game.buys.length + L(' ครั้ง', ' purchases')
+      : L('ไม่พบเกมในเบราว์เซอร์นี้ เริ่มเกมในแท็บเล่นเกมของ W25 ก่อน หรือนำเข้าไฟล์เกม (JSON) ที่ดาวน์โหลดจาก W25', 'No game in this browser: start one in the W25 play tab, or import a game file (JSON) downloaded from W25');
+    var st = s ? '<p class="small"><b>' + L('ข้อมูลกลุ่ม ', 'Group ') + sel + L(' มาจากกระดานเกม', ' comes from the game board') + '</b> (' + (s.from === 'file' ? L('ไฟล์เกม', 'game file') : L('เกมในเบราว์เซอร์นี้', 'game in this browser')) + ') · ' + L('ปีที่ 1–', 'years 1–') + s.years + (s.over ? '' : L(' (ปีที่ ', ' (year ') + s.years + L(' ยังเล่นอยู่)', ' still in play)')) + ' · ' + L('ซื้อ ', '') + s.buys + L(' ครั้ง', ' purchases') + ' · ' + esc(when(s.at)) + (g.link ? ' · <b class="ok">' + L('อัปเดตตามกระดานอัตโนมัติ', 'follows the board') + '</b>' : '') + '</p>' : '';
+    return '<div class="card boardlink"><div class="row-flex"><h4 class="grow">🔗 ' + L('เชื่อมกับกระดานเกม W25', 'Link to the W25 game board') + '</h4></div>' +
+      '<p class="small muted">' + L('นำการเล่นบนกระดานมาใส่ในกลุ่ม ', 'Puts the play on the board into group ') + sel + L(': ชิ้นส่วนที่แต่ละตัวละครซื้อในแต่ละปี ชิ้นส่วนที่ถูกทำลายหรือถูกวางทับ (ค่าติดลบ) ช่องป่าชุมชน เงินต้นปี และรายได้สิ้นปีตามกระดาน', ': the pieces each role bought in each year, pieces destroyed or covered by another piece (negative), community-forest cells, money at the start of each year and income at the end, as on the board') + '</p>' +
+      '<p class="small">' + esc(found) + '</p>' + st +
+      '<div class="row-flex"><button class="btn sm' + (game ? ' primary' : '') + '" id="cBoard"' + (game ? '' : ' disabled') + '>' + L('⬇ นำเข้าจากเกมในเบราว์เซอร์นี้ → กลุ่ม ', '⬇ Import the game in this browser → group ') + sel + '</button>' +
+      '<button class="btn ghost sm" id="cBoardF">' + L('⬆ นำเข้าจากไฟล์เกม (JSON) → กลุ่ม ', '⬆ Import a game file (JSON) → group ') + sel + '</button><input type="file" id="fBoard" accept=".json,application/json" hidden>' +
+      '<label class="small"><input type="checkbox" id="cLive"' + (g.link ? ' checked' : '') + (game ? '' : ' disabled') + '> ' + L('อัปเดตตามกระดานอัตโนมัติ', 'Follow the board automatically') + '</label></div></div>';
+  }
 
   /* ---------- shell ---------- */
   document.documentElement.lang = lang;
@@ -1417,7 +1513,7 @@ window.GSD = {"meta":{"title":{"th":"เกมและสถานการณ�
   /* ---------- input ---------- */
   function renderInput(el) {
     var g = store.groups[store.sel], y = store.year, A = g.add[y];
-    var h = '<div class="card"><h3>' + L('กรอกข้อมูล · กลุ่ม ', 'Enter data · group ') + store.sel + '</h3>' + groupBar() +
+    var h = boardCard(g) + '<div class="card"><h3>' + L('กรอกข้อมูล · กลุ่ม ', 'Enter data · group ') + store.sel + '</h3>' + groupBar() +
       '<div class="row-flex">' + yearChips() + '<span class="grow"></span><button class="btn ghost sm" id="cClrY">' + L('ล้างชิ้นส่วนปีนี้', 'Clear this year') + '</button><button class="btn ghost sm" id="cReset">' + L('ค่าตั้งต้นจาก Excel (กลุ่มนี้)', 'Excel defaults (this group)') + '</button></div>' +
       '<p class="small muted">' + (y === 0 ? L('ปีที่ 0: ชิ้นส่วนตั้งต้นของแต่ละผู้เล่น (ค่าจากไฟล์ Excel ไม่นับเป็นต้นทุน)', 'Year 0: starting pieces of each player (values of the Excel file; not counted as cost)') : L('จำนวนชิ้นส่วนที่ซื้อเพิ่มในปีนี้ (ถ้าชิ้นส่วนถูกทำลาย เช่น ภาวะโลกเดือด ใส่ค่าติดลบได้ ค่าติดลบไม่คืนเงิน)', 'Pieces bought this year (enter a negative number for destroyed pieces, e.g. in global boiling; no refund for negative numbers)')) + '</p>' +
       '<div class="scroll-x"><table class="list csin"><thead><tr><th class="sticky">' + L('ผู้เล่น', 'Player') + '</th>' + (y > 0 ? '<th class="num money">' + (y === 1 ? L('เงินทุนปีแรก (บาท)', 'Money in year 1 (baht)') + '<div class="muted">' + L('แผ่นงานอาชีพ คอลัมน์ E', 'sheet อาชีพ, column E') + '</div>' : L('เงินทุนปีนี้ (บาท)', 'Money this year (baht)') + '<div class="muted">' + L('ยกมาจากปีก่อน แก้ได้', 'carried from last year, editable') + '</div>') + '</th>' : '') + PIECES.map(function (n) { return '<th class="c" title="' + esc(nm(P[n])) + '">' + pic(P[n].img, nm(P[n])) + '<div>' + n + '</div><div class="muted">×' + facOf(n) + '</div><div class="muted">' + fmt(price(n)) + '</div></th>'; }).join('') +
@@ -1433,17 +1529,35 @@ window.GSD = {"meta":{"title":{"th":"เกมและสถานการณ�
     el.innerHTML = h; refresh(el, g);
     el.onclick = function (e) {
       if (commonClick(e)) return; var b;
+      if ((b = e.target.closest('#cBoard'))) { var bg = boardGame(); if (!bg) return; if (g.add.some(function (yr, yy) { return yy > 0 && yr.some(function (o) { return Object.keys(o).length; }); }) && !g.link && !confirmInline(b, L('แทนข้อมูลกลุ่ม ', 'Replace group ') + store.sel)) return; applyBoard(store.sel, bg, true); after(); toast(L('นำเข้าจากกระดานเกมแล้ว (กลุ่ม ', 'Imported from the game board (group ') + store.sel + ')'); return; }
+      if ((b = e.target.closest('#cBoardF'))) { $('#fBoard').click(); return; }
+      if (e.target.closest('#cPrevF, #cClrY, #cMoneyE, #cMoneyC, #cIncA, #cStartD')) unlink(g);
       if ((b = e.target.closest('#cPrevF'))) { var pf = g.forest[y - 1] || {}, f = {}; for (var n in pf) f[n] = pf[n]; g.forest[y] = f; after(); return; }
-      if ((b = e.target.closest('#cClrY'))) { if (!confirmInline(b, L('ยืนยันล้าง', 'Confirm clear'))) return; g.add[y] = g.add[y].map(function () { return {}; }); after(); return; }
+      if ((b = e.target.closest('#cClrY'))) { if (!confirmInline(b, L('ยืนยันล้าง', 'Confirm clear'))) return; g.add[y] = g.add[y].map(function () { return {}; }); if (g.bought) delete g.bought[y]; after(); return; }
       if ((b = e.target.closest('#cMoneyE'))) { g.money[y] = defMoney(); after(); return; }
       if ((b = e.target.closest('#cMoneyC'))) { g.money[y] = Array.apply(null, Array(M.NPL)).map(function () { return ''; }); after(); return; }
       if ((b = e.target.closest('#cIncA'))) { if (!g.income) g.income = {}; g.income[y] = Array.apply(null, Array(M.NPL)).map(function () { return ''; }); after(); return; }
       if ((b = e.target.closest('#cStartD'))) { g.add[0] = M.csxGroup(1).add[0]; startExtra(g); after(); return; }
       if ((b = e.target.closest('#cReset'))) { if (!confirmInline(b, L('ยืนยันใช้ค่าตั้งต้น', 'Confirm reset'))) return; store.groups[store.sel] = newGroup(store.years); after(); }
     };
-    el.onchange = function (e) { if (e.target.id === 'cBoil') { if (!g.boil) g.boil = {}; g.boil[y] = e.target.checked; refresh(el, g); save(); return; } commonChange(e); };
+    el.onchange = function (e) {
+      if (e.target.id === 'cBoil') { unlink(g); if (!g.boil) g.boil = {}; g.boil[y] = e.target.checked; refresh(el, g); save(); return; }
+      if (e.target.id === 'cLive') { if (e.target.checked) { var bg = boardGame(); if (bg) { applyBoard(store.sel, bg, true); toast(L('กลุ่ม ', 'Group ') + store.sel + L(' อัปเดตตามกระดานอัตโนมัติ', ' now follows the board')); } } else g.link = false; after(); return; }
+      if (e.target.id === 'fBoard') {
+        var f = e.target.files[0]; e.target.value = ''; if (!f) return; var rd = new FileReader(), gk = store.sel;
+        rd.onload = function () {
+          var j; try { j = JSON.parse(rd.result); } catch (x) { toast(L('อ่านไฟล์ไม่ได้: ไม่ใช่ไฟล์ JSON', 'Cannot read the file: not JSON')); return; }
+          var r = M.readGameFile(j); if (r.err) { toast(esc(tx(r.err))); return; }
+          applyBoard(gk, r.game, false); after(); toast(L('นำเข้าไฟล์เกมเป็นกลุ่ม ', 'Game file imported as group ') + gk);
+        };
+        rd.readAsText(f); return;
+      }
+      commonChange(e);
+    };
     el.oninput = function (e) {
       var t = e.target, v = Math.round(+t.value || 0);
+      if (t.dataset.ci || t.dataset.cx || t.dataset.cf || t.dataset.cm) unlink(g);
+      if (t.dataset.cx && g.bought && g.bought[y]) g.bought[y][+t.dataset.cx.split(':')[0]] = null;
       if (t.dataset.ci) { if (!g.income) g.income = {}; var ii = g.income[y] || (g.income[y] = Array.apply(null, Array(M.NPL)).map(function () { return ''; })); ii[+t.dataset.ci] = t.value === '' ? '' : Math.max(0, v); refresh(el, g); save(); }
       if (t.dataset.cx) { var q = t.dataset.cx.split(':'), row = g.add[y][+q[0]]; if (v) row[q[1]] = v; else delete row[q[1]]; refresh(el, g); save(); }
       if (t.dataset.cf) { g.forest[y][t.dataset.cf] = Math.max(0, v); refresh(el, g); save(); }
@@ -1569,7 +1683,7 @@ window.GSD = {"meta":{"title":{"th":"เกมและสถานการณ�
     TYPES.forEach(function (t) { cost[t] = 0; csb[t] = 0; });
     g.add.forEach(function (yr, y) {
       var yc = {}; TYPES.forEach(function (t) { yc[t] = 0; });
-      yr.forEach(function (pl, k) { M.CSP.forEach(function (n) { var q = +pl[n] || 0; if (!q) return; cnt[k][n] = (cnt[k][n] || 0) + q; var t = P[n].type; if (t && y > 0 && q > 0) { yc[t] += q * price(n); cost[t] += q * price(n); csb[t] += q * M.CSX.fac[n]; } }); });
+      yr.forEach(function (pl, k) { M.CSP.forEach(function (n) { var q = +pl[n] || 0; if (q) cnt[k][n] = (cnt[k][n] || 0) + q; }); if (y > 0) { var bo = boughtOf(g, y, k); M.CSP.forEach(function (n) { var b = +bo[n] || 0, t = P[n].type; if (t && b > 0) { yc[t] += b * price(n); cost[t] += b * price(n); csb[t] += b * M.CSX.fac[n]; } }); } });
       var o = { y: y, cs: {}, pieces: {}, costYear: yc, cost: {}, csBought: {}, player: [] };
       TYPES.forEach(function (t) { o.cs[t] = 0; o.pieces[t] = 0; o.cost[t] = cost[t]; o.csBought[t] = csb[t]; });
       cnt.forEach(function (c, k) { var pt = {}; TYPES.forEach(function (t) { pt[t] = 0; }); for (var n in c) { var t = P[n].type; if (!t) continue; pt[t] += c[n] * M.CSX.fac[n]; o.cs[t] += c[n] * M.CSX.fac[n]; o.pieces[t] += c[n]; } o.player.push(pt); });
@@ -1621,6 +1735,7 @@ window.GSD = {"meta":{"title":{"th":"เกมและสถานการณ�
   function renderHow(el) {
     el.innerHTML = '<div class="card manual"><h3>' + L('วิธีคำนวณ', 'How it works') + '</h3><ul>' + M.CSX.notes.map(function (n) { return '<li>' + esc(tx(n)) + '</li>'; }).join('') +
       '<li>' + L('ต้นทุน = จำนวนชิ้นส่วนที่ซื้อในปีที่ 1 ขึ้นไป × ราคาในใบเสนอราคาของชุดเกม ชิ้นส่วนตั้งต้น (ปีที่ 0) ป่าชุมชน และค่าติดลบ (ชิ้นส่วนถูกทำลาย) ไม่นับเป็นต้นทุน ไม่รวมค่าปรับวางบนช่องว่างเพราะชีทไม่ได้บันทึก', 'Cost = pieces bought in year 1 and later × the price on the kit price list; starting pieces (year 0), the community forest and negative numbers (destroyed pieces) are not counted, and fines for empty cells are not included because the sheet does not record them') + '</li>' +
+      '<li>' + L('นำเข้าจากกระดานเกม W25: เครื่องเล่นการเล่นบนกระดานซ้ำทีละปี ปีที่ 0 = ชิ้นส่วนตั้งต้นบนกระดาน (ป่าชุมชนตั้งต้นของกระดานคือระดับ 17 จำนวน 10 ช่อง ระดับ 22 จำนวน 6 ช่อง ตามแผ่นงาน Pictogram) ปีต่อไป = ชิ้นส่วนที่ซื้อ ลบด้วยชิ้นส่วนที่ถูกทำลายจากภาวะโลกเดือด ถูกวางทับด้วยชิ้นส่วนอื่น หรือป่าชุมชน (17) ของผู้เล่นที่เติบโตเป็นระดับ 23 (ย้ายไปนับเป็นช่องป่า) ต้นทุนคิดจากชิ้นส่วนที่ซื้อจริง ต้นไม้เกาะกลางถนน (12) นับให้ผู้ซื้อ เงินต้นปีและรายได้สิ้นปี (รายได้ + เงินจากนักท่องเที่ยว + เงินเดือน/งบประมาณ) มาจากกระดาน เงินต้นปีจึงรวมเงินจากกิจกรรม การบริจาค ของป่า และค่าปรับด้วย', 'Import from the W25 board: the play on the board is replayed year by year. Year 0 = the starting pieces on the board (the board starts with 10 forest cells of level 17 and 6 of level 22, as the Pictogram sheet). Later years = pieces bought minus pieces destroyed by global boiling, covered by another piece, or a player\'s community forest (17) grown to level 23 (then counted as a forest cell). The cost uses the pieces actually bought; road-island trees (12) count for the buyer. Money at the start of the year and income at the end (income + tourist money + salary/budget) come from the board, so the start money also includes activities, donations, forest products and fines.') + '</li>' +
       '<li>' + L('บาทต่อ tCO2eq = ต้นทุนสะสม ÷ CS ของชิ้นส่วนที่ซื้อสะสม (ไม่รวม CS ตั้งต้นและป่าชุมชน)', 'Baht per tCO2eq = cumulative cost ÷ cumulative CS of the pieces bought (starting CS and the forest excluded)') + '</li></ul>' +
       '<h4>' + L('ตัวคูณและราคา', 'Factors and prices') + '</h4><div class="scroll-x"><table class="list small"><thead><tr><th></th><th>' + L('ชิ้นส่วน', 'Piece') + '</th><th class="num">' + L('ตัวคูณ CS', 'CS factor') + '</th><th class="num">' + L('ราคา (บาท)', 'Price (baht)') + '</th></tr></thead><tbody>' +
       M.CSP.map(function (n) { return '<tr><td class="pimg">' + pic(P[n].img, nm(P[n])) + '</td><td>' + n + '. ' + esc(nm(P[n])) + '</td><td class="num">' + M.CSX.fac[n] + '</td><td class="num">' + fmt(price(n)) + '</td></tr>'; }).join('') +
@@ -1657,9 +1772,10 @@ window.GSD = {"meta":{"title":{"th":"เกมและสถานการณ�
     var tq = (QS.match(/[?&]theme=(dark|light)\b/) || [])[1]; if (tq) document.documentElement.dataset.theme = tq;
     var post = function () { try { W.parent.postMessage({ gsc: 'height', h: document.documentElement.scrollHeight }, '*'); } catch (e) {} };
     if (W.ResizeObserver) new ResizeObserver(post).observe(document.body); W.addEventListener('load', post); setInterval(post, 1500);
-    W.addEventListener('message', function (e) { if (e.data && e.data.gsc === 'lang' && (e.data.lang === 'th' || e.data.lang === 'en') && e.data.lang !== lang) { lang = e.data.lang; render(); } if (e.data && e.data.gsc === 'theme') document.documentElement.dataset.theme = e.data.theme; });
+    W.addEventListener('message', function (e) { if (e.source === W.parent && e.data && e.data.gsc === 'game') { var r = e.data.game && M.readGameFile(e.data.game); parentGame = r && r.game || null; if (parentGame) syncBoard(); else if (store.view === 'input') render(); return; } if (e.data && e.data.gsc === 'lang' && (e.data.lang === 'th' || e.data.lang === 'en') && e.data.lang !== lang) { lang = e.data.lang; render(); } if (e.data && e.data.gsc === 'theme') document.documentElement.dataset.theme = e.data.theme; });
   }
-  W.GSC = { store: store, costs: costs, typeStats: typeStats, finance: finance };
+  W.GSC = { store: store, costs: costs, typeStats: typeStats, finance: finance, applyBoard: applyBoard, syncBoard: syncBoard };
+  syncBoard(true);
   render();
 })(window);
 
